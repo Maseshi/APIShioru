@@ -67,7 +67,7 @@ describe("expired session cleanup", () => {
         return { committed: false };
       } }),
     };
-    const database = { ref: (path: string) => { expect(path).toBe("webSessions"); return ref; } } as unknown as Database;
+    const database = { ref: (path: string) => { expect(path).toBe("sessions"); return ref; } } as unknown as Database;
     expect(await cleanupExpiredSessions(database, 1000)).toBe(1);
     expect(limit).toBe(SESSION_CLEANUP_BATCH_SIZE);
     expect(records).toEqual({ renewed: { expiresAt: 1500 }, active: { expiresAt: 2000 } });

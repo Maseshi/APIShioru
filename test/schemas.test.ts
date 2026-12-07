@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { Elysia } from "elysia";
-import { AdminAuditLogSchema } from "../src/schemas/adminAuditLog";
-import { AdminRoleSchema } from "../src/schemas/adminAccess";
-import { WebSessionSchema } from "../src/schemas/webSession";
+import { AdminAuditLogSchema } from "../src/schemas/admin/auditLog";
+import { AdminRoleSchema } from "../src/schemas/admin/access";
+import { SessionSchema } from "../src/schemas/session";
 
 describe("API-owned database schemas", () => {
   const app = new Elysia()
-    .post("/session", () => "ok", { body: WebSessionSchema })
+    .post("/session", () => "ok", { body: SessionSchema })
     .post("/role", () => "ok", { body: AdminRoleSchema })
     .post("/audit", () => "ok", { body: AdminAuditLogSchema });
   const send = (path: string, body: unknown) => app.handle(new Request(`http://localhost/${path}`, {

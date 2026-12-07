@@ -16,6 +16,6 @@ describe("admin data deletion", () => {
     await deleteSavedData(database, kind, "123", "999");
     for (const path of paths) expect(written[path]).toBeNull();
     expect(Object.keys(written)).toHaveLength(paths.length + 1);
-    expect(written["adminAuditLogs/audit-id"]).toMatchObject({ actor: "999", path: `${kind}/123`, action: "delete" });
+    expect(written["admin/auditLogs/audit-id"]).toMatchObject({ actor: "999", path: `${kind}/123`, action: "delete" });
   });
 });

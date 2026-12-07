@@ -4,7 +4,7 @@ import { exchangeCode, fetchUser } from "../services/discord";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { db } from "../services/firebase";
 import { SESSION_TTL_SECONDS } from "../services/session";
-import type { WebSession } from "../schemas/webSession";
+import type { Session } from "../schemas/session";
 
 const DISCORD_AUTH_URL = "https://discord.com/api/oauth2/authorize";
 
@@ -44,8 +44,8 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       if (!db) throw new Error("Database unavailable");
       const sessionId = randomBytes(32).toString("hex");
       const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
-      const session: WebSession = { userId: user.id, accessToken: access_token, expiresAt };
-      await db.ref(`webSessions/${sessionId}`).set(session);
+      const session: Session = { userId: user.id, accessToken: access_token, expiresAt };
+      await db.ref(`sessions/${sessionId}`).set(session);
       const jwtToken = await jwt.sign({
         jti: sessionId,
         userId: user.id,
@@ -78,7 +78,7 @@ export const authRoutes = new Elysia({ prefix: "/auth" })
       const payload = await jwt.verify(String(token.value));
       if (payload && typeof payload.jti === "string" && /^[a-f0-9]{64}$/.test(payload.jti)) {
         if (!db) { set.status = 503; return { error: "Session service unavailable" }; }
-        await db.ref(`webSessions/${payload.jti}`).remove();
+        await db.ref(`sessions/${payload.jti}`).remove();
       }
     }
     token.remove();

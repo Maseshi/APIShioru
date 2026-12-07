@@ -1,5 +1,5 @@
 import type { Database } from "firebase-admin/database";
-import type { AdminAuditLog } from "../schemas/adminAuditLog";
+import type { AdminAuditLog } from "../schemas/admin/auditLog";
 
 export async function deleteSavedData(database: Database, kind: "guilds" | "users", id: string, actor: string) {
   const target = `${kind}/${id}`;
@@ -17,7 +17,7 @@ export async function deleteSavedData(database: Database, kind: "guilds" | "user
       if (user?.guildLeveling && Object.hasOwn(user.guildLeveling, id)) updates[`users/${userId}/guildLeveling/${id}`] = null;
     }
   }
-  const auditKey = database.ref("adminAuditLogs").push().key!;
-  updates[`adminAuditLogs/${auditKey}`] = { actor, path: target, action: "delete", at: new Date().toISOString() };
+  const auditKey = database.ref("admin/auditLogs").push().key!;
+  updates[`admin/auditLogs/${auditKey}`] = { actor, path: target, action: "delete", at: new Date().toISOString() };
   await database.ref().update(updates);
 }

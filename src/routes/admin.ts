@@ -5,8 +5,8 @@ import { db } from "../services/firebase";
 import { hasNewScripts, normalizeChat, preserveGuildAiSetting } from "../services/chat";
 import { paginateSnapshot, parsePage } from "../services/pagination";
 import { topLeaderboardEntries, updateIfUnchanged } from "../services/leaderboard";
-import type { AdminAuditLog } from "../schemas/adminAuditLog";
-import type { AdminRole } from "../schemas/adminAccess";
+import type { AdminAuditLog } from "../schemas/admin/auditLog";
+import type { AdminRole } from "../schemas/admin/access";
 import { deleteSavedData } from "../services/privacy";
 
 const id = (value: string) => /^\d{1,20}$/.test(value);
@@ -32,7 +32,7 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
     if (!adminUserId) { set.status = 401; return { error: "Unauthorized" }; }
     if (!db) { set.status = 503; return { error: "Database unavailable" }; }
     const isOwner = owners().includes(adminUserId);
-    const role = isOwner ? "owner" : (await db.ref(`adminAccess/${adminUserId}`).once("value")).val();
+    const role = isOwner ? "owner" : (await db.ref(`admin/access/${adminUserId}`).once("value")).val();
     if (role !== "admin" && !isOwner) { set.status = 403; return { error: "Forbidden" }; }
     if (new URL(request.url).pathname.startsWith("/api/admin/access") && !isOwner) {
       set.status = 403; return { error: "Owner required" };
@@ -116,17 +116,17 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
     if (!(await db.ref(path).once("value")).exists()) { set.status = 404; return { error: "Not found" }; }
     await save(`${path}/status`, body, adminUserId!); return { success: true };
   }, { body: t.Object({ read: t.Boolean(), close: t.Boolean(), comment: t.Boolean() }, { additionalProperties: false }) })
-  .get("/access", async () => ({ owners: owners(), admins: (await db.ref("adminAccess").once("value")).val() ?? {} }))
+  .get("/access", async () => ({ owners: owners(), admins: (await db.ref("admin/access").once("value")).val() ?? {} }))
   .put("/access/:userId", async ({ params, adminUserId, set }) => {
     if (!id(params.userId) || owners().includes(params.userId)) { set.status = 400; return { error: "Invalid user ID" }; }
     const role: AdminRole = "admin";
-    await save(`adminAccess/${params.userId}`, role, adminUserId!); return { success: true };
+    await save(`admin/access/${params.userId}`, role, adminUserId!); return { success: true };
   })
   .delete("/access/:userId", async ({ params, adminUserId, set }) => {
     if (!id(params.userId) || owners().includes(params.userId)) { set.status = 400; return { error: "Invalid user ID" }; }
-    await save(`adminAccess/${params.userId}`, null, adminUserId!); return { success: true };
+    await save(`admin/access/${params.userId}`, null, adminUserId!); return { success: true };
   })
-  .get("/audit-logs", async () => ({ data: (await db.ref("adminAuditLogs").limitToLast(100).once("value")).val() ?? {} }));
+  .get("/audit-logs", async () => ({ data: (await db.ref("admin/auditLogs").limitToLast(100).once("value")).val() ?? {} }));
 
 async function readId(path: string, value: string, set: { status?: number | string }, suffix = "") {
   if (!id(value)) { set.status = 400; return { error: "Invalid ID" }; }
@@ -161,7 +161,7 @@ async function changeLeaderboard(
   const path = `leaderboards/${guildId}/${userId}`;
   const ref = db.ref(path);
   if (!(await ref.once("value")).exists()) { set.status = 404; return { error: "Not found" }; }
-  const audit = db.ref("adminAuditLogs").push();
+  const audit = db.ref("admin/auditLogs").push();
   const entry: AdminAuditLog = { actor, path, action: value === null ? "delete" : "update", at: new Date().toISOString(), outcome: "pending" };
   await audit.set(entry);
   let result;
@@ -185,9 +185,9 @@ async function changeLeaderboard(
   }
 }
 async function save(path: string, value: unknown, actor: string) {
-  const key = db.ref("adminAuditLogs").push().key!;
+  const key = db.ref("admin/auditLogs").push().key!;
   const entry: AdminAuditLog = { actor, path, action: value === null ? "delete" : "update", at: new Date().toISOString() };
-  await db.ref().update({ [path]: value, [`adminAuditLogs/${key}`]: entry });
+  await db.ref().update({ [path]: value, [`admin/auditLogs/${key}`]: entry });
 }
 
 async function updateGuildSettings(guildId: string, section: string, event: string | undefined, input: unknown, actor: string, set: { status?: number | string }) {
@@ -219,12 +219,12 @@ async function updateGuildSettings(guildId: string, section: string, event: stri
     const previous = existing && typeof existing === "object" && existing.embed && typeof existing.embed === "object" ? existing.embed : {};
     body.embed = { createdAt: new Date().toISOString(), createdBy: actor, ...previous, ...embed };
   }
-  const auditKey = db.ref("adminAuditLogs").push().key!;
+  const auditKey = db.ref("admin/auditLogs").push().key!;
   const updates: Record<string, unknown> = Object.fromEntries(Object.entries(body).map(([key, value]) => [`${target}/${key}`, value]));
   if (!existing) for (const [key, value] of Object.entries(defaults[section])) if (!(key in body)) updates[`${target}/${key}`] = value;
   if (section === "djs") updates[`${target}/editedAt`] = new Date().toISOString();
   const entry: AdminAuditLog = { actor, path: target, action: "update", at: new Date().toISOString() };
-  updates[`adminAuditLogs/${auditKey}`] = entry;
+  updates[`admin/auditLogs/${auditKey}`] = entry;
   await db.ref().update(updates);
   return { success: true };
 }
