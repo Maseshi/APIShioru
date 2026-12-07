@@ -7,14 +7,14 @@ export async function deleteSavedData(database: Database, kind: "guilds" | "user
   if (kind === "users") {
     const leaderboards = (await database.ref("leaderboards").once("value")).val() ?? {};
     for (const [guildId, entries] of Object.entries(leaderboards)) {
-      if (entries && typeof entries === "object" && Object.hasOwn(entries, id)) updates[`leaderboards/${guildId}/${id}`] = null;
+      if (entries && typeof entries === "object" && Object.prototype.hasOwnProperty.call(entries, id)) updates[`leaderboards/${guildId}/${id}`] = null;
     }
   } else {
     updates[`leaderboards/${id}`] = null;
     const users = (await database.ref("users").once("value")).val() ?? {};
     for (const [userId, value] of Object.entries(users)) {
       const user = value as { guildLeveling?: Record<string, unknown> } | null;
-      if (user?.guildLeveling && Object.hasOwn(user.guildLeveling, id)) updates[`users/${userId}/guildLeveling/${id}`] = null;
+      if (user?.guildLeveling && Object.prototype.hasOwnProperty.call(user.guildLeveling, id)) updates[`users/${userId}/guildLeveling/${id}`] = null;
     }
   }
   const auditKey = database.ref("admin/auditLogs").push().key!;
