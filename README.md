@@ -32,6 +32,7 @@ Built with [Elysia](https://elysiajs.com/) + [Bun](https://bun.sh/) + [Firebase 
 | `FIREBASE_SERVICE_ACCOUNT` | Firebase service account (JSON string or file path) | — |
 | `DATABASE_URL` | Firebase Realtime Database URL | — |
 | `JWT_SECRET` | Secret key for JWT signing | — |
+| `CRON_SECRET` | Secret of at least 32 characters for scheduled session cleanup | — |
 | `FRONTEND_URL` | Frontend URL for CORS and redirects | `http://localhost:5173` |
 | `PORT` | Server port | `3000` |
 | `NODE_ENV` | Environment mode | `development` |
@@ -108,3 +109,18 @@ src/
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
+
+## Bot administration
+
+The website provides `/dashboard/admin` for bot-wide administration. Set `ADMIN_OWNER_IDS` to a comma-separated list of Discord user IDs in the API environment, and set a strong `JWT_SECRET`. Owners sign in through Discord and grant or revoke admin access under `/dashboard/admin/access`. Keep at least one owner ID configured. IDs in `ADMIN_OWNER_IDS` are owners and cannot be changed from the website.
+
+The API stores Discord admin grants under `adminAccess` and audit entries under `adminAuditLogs`; these are separate from the bot's Firebase Auth `access` node. The API service account must have database access. All admin API calls require a signed session and server-side authorization; writes also require an Origin matching `FRONTEND_URL`. Configure `FRONTEND_URL` as the exact browser origin without a trailing slash. Audit entries contain the actor ID, affected path, action and timestamp, not the edited content.
+
+Guild and user listings are paged by ID and report the total number of records and pages. Each listing request currently reads the whole collection to calculate an exact count and page from a consistent snapshot; the overview also reads full collections. These requests may be expensive on a large database. Command statistics are cumulative successful executions; historical per-day data is not available. Admin access and audit endpoints are under `/api/admin`, alongside overview, statistics, chat, guilds, users and issues.
+
+
+## Session and chat security
+
+Production requires a unique `JWT_SECRET` of at least 32 bytes. OAuth callbacks require a short-lived state cookie, and sessions expire after seven days and can be revoked by logging out. Discord OAuth access tokens are stored in the server-only `webSessions` database node, not in the browser's JWT. The Vercel cron job deletes up to 500 expired sessions daily after `CRON_SECRET` and the Realtime Database `webSessions/expiresAt` index have been deployed. A backlog is processed over subsequent runs; failed jobs should be monitored and retried. For other hosting, schedule a daily GET to `/api/cron/cleanup-sessions` with `Authorization: Bearer <CRON_SECRET>`. Existing sessions issued before this change must sign in again. Set `FRONTEND_URL` to the exact website origin; authenticated guild and admin write requests require that origin.
+
+The website API does not allow adding or modifying chat scripts. Existing scripts are read-only and may be retained or removed with their conversation. This does not disable execution of previously stored scripts in the bot; that must be addressed separately before treating untrusted stored scripts as safe. Leaderboard changes record a pending audit entry before the transaction, then mark it successful, failed, or conflicted.

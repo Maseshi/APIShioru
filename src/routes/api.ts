@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 import { jwtPlugin } from "../services/jwt";
+import { getActiveSession } from "../services/session";
 import { getManageableGuilds } from "../middleware/guildAdmin";
 
 export const apiRoutes = new Elysia({ prefix: "/api" })
@@ -11,7 +12,8 @@ export const apiRoutes = new Elysia({ prefix: "/api" })
     }
 
     const payload = await jwt.verify(token.value as string);
-    if (!payload) {
+    const session = await getActiveSession(payload);
+    if (!payload || !session) {
       set.status = 401;
       return { error: "Invalid token" };
     }
@@ -19,7 +21,7 @@ export const apiRoutes = new Elysia({ prefix: "/api" })
     try {
       const guilds = await getManageableGuilds(
         payload.userId as string,
-        payload.accessToken as string
+        session.accessToken
       );
 
       return {

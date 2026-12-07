@@ -22,7 +22,14 @@ export const getManageableGuilds = async (
     ? Object.keys(botGuildsSnapshot.val())
     : [];
 
-  const manageable = userGuilds.filter((g) => botGuildIds.includes(g.id));
+  const botGuildIdSet = new Set(botGuildIds);
+  const manageable = userGuilds.filter((g) => botGuildIdSet.has(g.id)).map((g) => {
+    const record = botGuildsSnapshot.child(g.id).val();
+    return { ...g, memberCount: typeof record?.memberCount === "number" ? record.memberCount : null,
+      preferredLocale: typeof record?.preferredLocale === "string" ? record.preferredLocale : null,
+      joinedAt: typeof record?.joinedAt === "string" ? record.joinedAt : null,
+      verified: typeof record?.verified === "boolean" ? record.verified : null };
+  });
 
   guildCache.set(userId, {
     guilds: manageable,

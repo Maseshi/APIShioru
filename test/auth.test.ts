@@ -13,6 +13,15 @@ describe("Auth endpoints", () => {
     const location = res.headers.get("location") ?? "";
     expect(location).toContain("discord.com/api/oauth2/authorize");
     expect(location).toContain("scope=identify+guilds");
+    const state = new URL(location).searchParams.get("state");
+    expect(state).toMatch(/^[a-f0-9]{64}$/);
+    expect(res.headers.get("set-cookie")).toContain(`oauth_state=${state}`);
+  });
+
+  it("rejects OAuth callbacks without a matching state before exchanging the code", async () => {
+    const res = await app.handle(new Request("http://localhost/auth/callback?code=test&state=wrong"));
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toContain("error=invalid_state");
   });
 
   it("GET /auth/callback without code redirects with error", async () => {
