@@ -21,6 +21,9 @@ const chatSchema = t.Object(chatFields, { additionalProperties: false });
 const guildChatSchema = t.Object({ ...chatFields, aiEnabled: t.Optional(t.Boolean()) }, { additionalProperties: false });
 const levelingSchema = t.Object({ exp: t.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }), level: t.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }) }, { additionalProperties: false });
 const existingLevelingSchema = t.Object({ exp: t.Number({ minimum: 0 }), level: t.Number({ minimum: 0 }) }, { additionalProperties: false });
+const leaderboardUpdateSchema = t.Object({ expected: existingLevelingSchema, value: levelingSchema }, { additionalProperties: false });
+const leaderboardDeleteSchema = t.Object({ expected: existingLevelingSchema }, { additionalProperties: false });
+const userSettingsSchema = t.Object({ ephemeral: t.Boolean() }, { additionalProperties: false });
 
 export const adminRoutes = new Elysia({ prefix: "/api/admin" })
   .use(jwtPlugin)
@@ -56,8 +59,9 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
   .get("/chat", async () => ({ data: normalizeChat((await db.ref("chat").once("value")).val()) }))
   .put("/chat", async ({ body, adminUserId, set }) => {
     const previous = normalizeChat((await db.ref("chat").once("value")).val());
-    if (hasNewScripts(previous.conversations, body.conversations)) { set.status = 403; return { error: "Script editing is disabled" }; }
-    await save("chat", body, adminUserId!); return { success: true };
+    const chat = body as typeof chatSchema.static;
+    if (hasNewScripts(previous.conversations, chat.conversations)) { set.status = 403; return { error: "Script editing is disabled" }; }
+    await save("chat", chat, adminUserId!); return { success: true };
   }, { body: chatSchema })
   .get("/guilds", async ({ query, set }) => list("guilds", query.page, query.cursor, query.search, set))
   .get("/guilds/:guildId", async ({ params, set }) => readId("guilds", params.guildId, set))
@@ -71,8 +75,9 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
     if (!(await db.ref(`guilds/${params.guildId}`).once("value")).exists()) { set.status = 404; return { error: "Not found" }; }
     const path = `guilds/${params.guildId}/chat`;
     const previous = normalizeChat((await db.ref(path).once("value")).val());
-    if (hasNewScripts(previous.conversations, body.conversations)) { set.status = 403; return { error: "Script editing is disabled" }; }
-    await save(path, preserveGuildAiSetting(previous, body), adminUserId!); return { success: true };
+    const chat = body as typeof guildChatSchema.static;
+    if (hasNewScripts(previous.conversations, chat.conversations)) { set.status = 403; return { error: "Script editing is disabled" }; }
+    await save(path, preserveGuildAiSetting(previous, chat), adminUserId!); return { success: true };
   }, { body: guildChatSchema })
   .get("/guilds/:guildId/settings/:section", async ({ params, set }) => {
     if (!id(params.guildId) || !guildSettingsSections.includes(params.section)) { set.status = 400; return { error: "Invalid settings section" }; }
@@ -92,19 +97,22 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
     return { data: Object.fromEntries(users) };
   })
   .put("/guilds/:guildId/leaderboard/:userId", async ({ params, body, adminUserId, set }) => {
-    return changeLeaderboard(params.guildId, params.userId, body.expected, body.value, adminUserId!, set);
-  }, { body: t.Object({ expected: existingLevelingSchema, value: levelingSchema }, { additionalProperties: false }) })
+    const input = body as typeof leaderboardUpdateSchema.static;
+    return changeLeaderboard(params.guildId, params.userId, input.expected, input.value, adminUserId!, set);
+  }, { body: leaderboardUpdateSchema })
   .delete("/guilds/:guildId/leaderboard/:userId", async ({ params, body, adminUserId, set }) => {
-    return changeLeaderboard(params.guildId, params.userId, body.expected, null, adminUserId!, set);
-  }, { body: t.Object({ expected: existingLevelingSchema }, { additionalProperties: false }) })
+    const input = body as typeof leaderboardDeleteSchema.static;
+    return changeLeaderboard(params.guildId, params.userId, input.expected, null, adminUserId!, set);
+  }, { body: leaderboardDeleteSchema })
   .get("/users", async ({ query, set }) => list("users", query.page, query.cursor, query.search, set))
   .get("/users/:userId", async ({ params, set }) => readId("users", params.userId, set))
   .delete("/users/:userId", async ({ params, adminUserId, set }) => deleteRecord("users", params.userId, adminUserId!, set))
   .patch("/users/:userId", async ({ params, body, adminUserId, set }) => {
     if (!id(params.userId)) { set.status = 400; return { error: "Invalid ID" }; }
     if (!(await db.ref(`users/${params.userId}`).once("value")).exists()) { set.status = 404; return { error: "Not found" }; }
-    await save(`users/${params.userId}/settings/ephemeral`, body.ephemeral, adminUserId!); return { success: true };
-  }, { body: t.Object({ ephemeral: t.Boolean() }, { additionalProperties: false }) })
+    const input = body as typeof userSettingsSchema.static;
+    await save(`users/${params.userId}/settings/ephemeral`, input.ephemeral, adminUserId!); return { success: true };
+  }, { body: userSettingsSchema })
   .get("/issues", async () => ({ data: (await db.ref("issues").once("value")).val() ?? {} }))
   .get("/issues/:type/:issueId", async ({ params, set }) => {
     if (!["bugs", "features"].includes(params.type) || !issueId(params.issueId)) { set.status = 400; return { error: "Invalid ID" }; }
