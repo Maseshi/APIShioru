@@ -6,6 +6,20 @@ import { canManageGuild } from "../middleware/guildAdmin";
 import { hasNewScripts, normalizeChat } from "../services/chat";
 import { topLeaderboardEntries } from "../services/leaderboard";
 
+const guildChatUpdateSchema = t.Object({
+  conversations: t.Optional(
+    t.Array(
+      t.Object({
+        prompts: t.Array(t.String()),
+        replies: t.Array(t.String()),
+        script: t.Optional(t.String()),
+      })
+    )
+  ),
+  alternatives: t.Optional(t.Array(t.String())),
+  aiEnabled: t.Optional(t.Boolean()),
+});
+
 const guildGuard = async (
   jwt: any,
   token: any,
@@ -315,29 +329,18 @@ export const guildRoutes = new Elysia({ prefix: "/api/guilds" })
       if (!userId) return { error: "Forbidden" };
 
       const chatRef = db.ref(`guilds/${params.guildId}/chat`);
-      if (body.conversations) {
+      const chat = body as typeof guildChatUpdateSchema.static;
+      if (chat.conversations) {
         const previous = normalizeChat((await chatRef.once("value")).val());
-        if (hasNewScripts(previous.conversations, body.conversations)) {
+        if (hasNewScripts(previous.conversations, chat.conversations)) {
           set.status = 403;
           return { error: "Script editing is disabled" };
         }
       }
-      await chatRef.update(body);
+      await chatRef.update(chat);
       return { success: true };
     },
     {
-      body: t.Object({
-        conversations: t.Optional(
-          t.Array(
-            t.Object({
-              prompts: t.Array(t.String()),
-              replies: t.Array(t.String()),
-              script: t.Optional(t.String()),
-            })
-          )
-        ),
-        alternatives: t.Optional(t.Array(t.String())),
-        aiEnabled: t.Optional(t.Boolean()),
-      }),
+      body: guildChatUpdateSchema,
     }
   );
