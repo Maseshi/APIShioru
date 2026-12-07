@@ -71,4 +71,8 @@ describe("Guild endpoints", () => {
 
     expect(res.status).toBe(401);
   });
+  it("PUT server AI setting without token returns 401", async () => {
+    const res = await app.handle(new Request("http://localhost/api/guilds/123456789/chat", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aiEnabled: false }) }));
+    expect(res.status).toBe(401);
+  });
 });

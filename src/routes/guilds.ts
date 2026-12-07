@@ -1,7 +1,24 @@
 import { Elysia, t } from "elysia";
 import { jwtPlugin } from "../services/jwt";
+import { getActiveSession } from "../services/session";
 import { db } from "../services/firebase";
 import { canManageGuild } from "../middleware/guildAdmin";
+import { hasNewScripts, normalizeChat } from "../services/chat";
+import { topLeaderboardEntries } from "../services/leaderboard";
+
+const guildChatUpdateSchema = t.Object({
+  conversations: t.Optional(
+    t.Array(
+      t.Object({
+        prompts: t.Array(t.String()),
+        replies: t.Array(t.String()),
+        script: t.Optional(t.String()),
+      })
+    )
+  ),
+  alternatives: t.Optional(t.Array(t.String())),
+  aiEnabled: t.Optional(t.Boolean()),
+});
 
 const guildGuard = async (
   jwt: any,
@@ -15,14 +32,15 @@ const guildGuard = async (
   }
 
   const payload = await jwt.verify(token.value as string);
-  if (!payload) {
+  const session = await getActiveSession(payload);
+  if (!payload || !session) {
     set.status = 401;
     return null;
   }
 
   const allowed = await canManageGuild(
     payload.userId as string,
-    payload.accessToken as string,
+    session.accessToken,
     guildId
   );
 
@@ -36,6 +54,12 @@ const guildGuard = async (
 
 export const guildRoutes = new Elysia({ prefix: "/api/guilds" })
   .use(jwtPlugin)
+  .onBeforeHandle(({ request, cookie: { token }, set }) => {
+    if (request.method !== "GET" && request.method !== "HEAD" && token.value && request.headers.get("origin") !== (process.env.FRONTEND_URL ?? "http://localhost:5173")) {
+      set.status = 403;
+      return { error: "Invalid origin" };
+    }
+  })
   // Get full guild config
   .get("/:guildId", async ({ jwt, cookie: { token }, params, set }) => {
     const userId = await guildGuard(jwt, token, params.guildId, set);
@@ -47,6 +71,20 @@ export const guildRoutes = new Elysia({ prefix: "/api/guilds" })
 
     if (!snapshot.exists()) return { data: null };
     return { data: snapshot.val() };
+  })
+  .get("/:guildId/leaderboard", async ({ jwt, cookie: { token }, params, set }) => {
+    const userId = await guildGuard(jwt, token, params.guildId, set);
+    if (!userId) return { error: "Forbidden" };
+    if (!/^\d{1,20}$/.test(params.guildId)) { set.status = 400; return { error: "Invalid ID" }; }
+    const snapshot = await db.ref(`leaderboards/${params.guildId}`).once("value");
+    const entries = topLeaderboardEntries(snapshot.val());
+    const users = await Promise.all(entries.map(async ([id, value]) => {
+      const profile = (await db.ref(`users/${id}`).once("value")).val();
+      const score = value && typeof value === "object" ? value as Record<string, unknown> : {};
+      return { id, username: profile?.username ?? id, avatar: profile?.avatar ?? "", exp: score.exp ?? 0, level: score.level ?? 0 };
+    }));
+    users.sort((a, b) => Number(b.level) - Number(a.level) || Number(b.exp) - Number(a.exp));
+    return { data: users };
   })
 
   // Get language settings
@@ -158,7 +196,7 @@ export const guildRoutes = new Elysia({ prefix: "/api/guilds" })
         channelId: t.Optional(t.String()),
         content: t.Optional(t.String()),
         embed: t.Optional(
-          t.Object({
+          t.Nullable(t.Object({
             author: t.Optional(
               t.Object({
                 name: t.Optional(t.String()),
@@ -188,7 +226,7 @@ export const guildRoutes = new Elysia({ prefix: "/api/guilds" })
                 iconURL: t.Optional(t.String()),
               })
             ),
-          })
+          }))
         ),
       }),
     }
@@ -278,9 +316,7 @@ export const guildRoutes = new Elysia({ prefix: "/api/guilds" })
         .once("value");
 
       return {
-        data: snapshot.exists()
-          ? snapshot.val()
-          : { conversations: [], alternatives: [] },
+        data: normalizeChat(snapshot.val()),
       };
     }
   )
@@ -292,21 +328,19 @@ export const guildRoutes = new Elysia({ prefix: "/api/guilds" })
       const userId = await guildGuard(jwt, token, params.guildId, set);
       if (!userId) return { error: "Forbidden" };
 
-      await db.ref(`guilds/${params.guildId}/chat`).set(body);
+      const chatRef = db.ref(`guilds/${params.guildId}/chat`);
+      const chat = body as typeof guildChatUpdateSchema.static;
+      if (chat.conversations) {
+        const previous = normalizeChat((await chatRef.once("value")).val());
+        if (hasNewScripts(previous.conversations, chat.conversations)) {
+          set.status = 403;
+          return { error: "Script editing is disabled" };
+        }
+      }
+      await chatRef.update(chat);
       return { success: true };
     },
     {
-      body: t.Object({
-        conversations: t.Optional(
-          t.Array(
-            t.Object({
-              prompts: t.Array(t.String()),
-              replies: t.Array(t.String()),
-              script: t.Optional(t.String()),
-            })
-          )
-        ),
-        alternatives: t.Optional(t.Array(t.String())),
-      }),
+      body: guildChatUpdateSchema,
     }
   );
