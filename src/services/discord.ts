@@ -1,5 +1,6 @@
 const DISCORD_API = "https://discord.com/api/v10";
-const MANAGE_GUILD = 0x20;
+const ADMINISTRATOR = BigInt(0x8);
+const MANAGE_GUILD = BigInt(0x20);
 
 interface DiscordUser {
   id: string;
@@ -13,6 +14,7 @@ interface DiscordGuild {
   name: string;
   icon: string | null;
   permissions: string;
+  owner: boolean;
 }
 
 export interface UserGuild {
@@ -69,6 +71,9 @@ export const fetchUserGuilds = async (
   const guilds = (await response.json()) as DiscordGuild[];
 
   return guilds
-    .filter((g) => (parseInt(g.permissions) & MANAGE_GUILD) === MANAGE_GUILD)
+    .filter((g) => {
+      const permissions = BigInt(g.permissions);
+      return g.owner || (permissions & (ADMINISTRATOR | MANAGE_GUILD)) !== BigInt(0);
+    })
     .map((g) => ({ id: g.id, name: g.name, icon: g.icon }));
 };
