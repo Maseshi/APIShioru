@@ -28,14 +28,16 @@ Built with [Elysia](https://elysiajs.com/) + [Bun](https://bun.sh/) + [Firebase 
 |---|---|---|
 | `DISCORD_CLIENT_ID` | Discord OAuth2 client ID | — |
 | `DISCORD_CLIENT_SECRET` | Discord OAuth2 client secret | — |
-| `DISCORD_REDIRECT_URI` | OAuth2 callback URL | `http://localhost:3000/auth/callback` |
+| `DISCORD_REDIRECT_URI` | OAuth2 callback URL; register the exact URL with Discord | — |
 | `FIREBASE_SERVICE_ACCOUNT` | Firebase service account (JSON string or file path) | — |
 | `DATABASE_URL` | Firebase Realtime Database URL | — |
 | `JWT_SECRET` | Secret key for JWT signing | — |
 | `CRON_SECRET` | Secret of at least 32 characters for scheduled session cleanup | — |
+| `ADMIN_OWNER_IDS` | Comma-separated Discord user IDs allowed to manage admin access | — |
 | `FRONTEND_URL` | Frontend URL for CORS and redirects | `http://localhost:5173` |
 | `PORT` | Server port | `3000` |
 | `NODE_ENV` | Environment mode | `development` |
+| `WORKERS` | Number of processes for `bun run start:cluster` | Available CPU parallelism |
 
 ## Development
 
@@ -44,6 +46,8 @@ bun run dev
 ```
 
 The server starts at http://localhost:3000 with hot reload enabled.
+
+Run `bun test` for the API test suite. Use `bun run start` to run one server process or `bun run start:cluster` to run multiple workers.
 
 ## API Endpoints
 
@@ -70,11 +74,12 @@ The server starts at http://localhost:3000 with hot reload enabled.
 
 ### Guild Configuration (`/api/guilds`)
 
-All guild routes require authentication and `MANAGE_GUILD` permission.
+All guild routes require authentication and server ownership, `ADMINISTRATOR`, or `MANAGE_GUILD` permission. Manageable server results are cached for five minutes.
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/guilds/:guildId` | Get full guild config |
+| `GET` | `/api/guilds/:guildId/leaderboard` | Get the top server leaderboard entries |
 | `GET` | `/api/guilds/:guildId/language` | Get language settings |
 | `PUT` | `/api/guilds/:guildId/language` | Update language settings |
 | `GET` | `/api/guilds/:guildId/djs` | Get DJ settings |
@@ -96,14 +101,18 @@ src/
 ├── routes/
 │   ├── auth.ts          # Authentication endpoints
 │   ├── api.ts           # User API endpoints
-│   └── guilds.ts        # Guild configuration endpoints
+│   ├── guilds.ts        # Guild configuration endpoints
+│   ├── admin.ts         # Bot administration endpoints
+│   └── cron.ts          # Scheduled session cleanup
 ├── middleware/
 │   ├── guildAdmin.ts    # Guild authorization & caching
 │   └── rateLimit.ts     # Rate limiting
+├── schemas/             # Session and admin data schemas
 └── services/
     ├── discord.ts       # Discord OAuth2 & API
     ├── firebase.ts      # Firebase Realtime Database
-    └── jwt.ts           # JWT configuration
+    ├── jwt.ts           # JWT configuration
+    └── session.ts       # Session validation and cleanup
 ```
 
 ## License
@@ -116,7 +125,9 @@ The website provides `/dashboard/admin` for bot-wide administration. Set `ADMIN_
 
 The API stores Discord admin grants under `admin/access` and audit entries under `admin/auditLogs`; these are separate from the bot's Firebase Auth `access` node. The API service account must have database access. All admin API calls require a signed session and server-side authorization; writes also require an Origin matching `FRONTEND_URL`. Configure `FRONTEND_URL` as the exact browser origin without a trailing slash. Audit entries contain the actor ID, affected path, action and timestamp, not the edited content.
 
-Guild and user listings are paged by ID and report the total number of records and pages. Each listing request currently reads the whole collection to calculate an exact count and page from a consistent snapshot; the overview also reads full collections. These requests may be expensive on a large database. Command statistics are cumulative successful executions; historical per-day data is not available. Admin access and audit endpoints are under `/api/admin`, alongside overview, statistics, chat, guilds, users and issues.
+Guild and user listings are paged by ID and report the total number of records and pages. Each listing request currently reads the whole collection to calculate an exact count and page from a consistent snapshot; the overview and server leaderboard also read full collections. These requests may be expensive on a large database. Command statistics are cumulative successful executions; historical per-day data is not available. Admin access and audit endpoints are under `/api/admin`, alongside overview, statistics, chat, guilds, users and issues.
+
+Deleting a user or server from the admin dashboard also removes related server leaderboard entries and, for a server, legacy per-user server leveling data. The operation scans collections and can race with concurrent writes. Reports, sessions, audit logs, data saved by other users, and backups are not deleted by these actions.
 
 
 ## Session and chat security
